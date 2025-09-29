@@ -1,0 +1,304 @@
+
+import json
+import uuid
+from datetime import date
+import flet as ft
+
+
+class Pessoa:
+    def __init__(self, nome: str, telefone: str, email: str):
+        self.__nome = nome
+        self.__telefone = telefone
+        self.__email = email
+
+    @property
+    def nome(self): return self.__nome
+    @nome.setter
+    def nome(self, valor): 
+        if not valor.strip():
+            raise ValueError("Nome não pode ser vazio.")
+        self.__nome = valor
+
+    @property
+    def telefone(self): return self.__telefone
+    @telefone.setter
+    def telefone(self, valor):
+        if not valor.strip():
+            raise ValueError("Telefone não pode ser vazio.")
+        self.__telefone = valor
+
+    @property
+    def email(self): return self.__email
+    @email.setter
+    def email(self, valor):
+        if "@" not in valor or not valor.strip():
+            raise ValueError("Email inválido.")
+        self.__email = valor
+
+    def exibir_informacoes(self) -> str:
+        return f"Nome: {self.nome} | Telefone: {self.telefone} | Email: {self.email}"
+
+
+class Cliente(Pessoa):
+    def __init__(self, nome, telefone, email, cliente_id=None):
+        super().__init__(nome, telefone, email)
+        self.__id = cliente_id or str(uuid.uuid4())
+
+    @property
+    def id(self): return self.__id
+
+    def exibir_informacoes(self):
+        return f"ID: {self.id} | {super().exibir_informacoes()}"
+
+
+class Quarto:
+    def __init__(self, numero, tipo, preco_diaria, disponivel=True):
+        self.__numero = numero
+        self.__tipo = tipo
+        self.__preco_diaria = preco_diaria
+        self.__disponivel = disponivel
+
+    @property
+    def numero(self): return self.__numero
+    @property
+    def tipo(self): return self.__tipo
+    @property
+    def preco_diaria(self): return self.__preco_diaria
+    @property
+    def disponivel(self): return self.__disponivel
+
+    def set_disponibilidade(self, valor): self.__disponivel = bool(valor)
+
+    def exibir_informacoes(self):
+        status = "Disponível" if self.disponivel else "Ocupado"
+        return f"Quarto {self.numero} - {self.tipo} - R$ {self.preco_diaria:.2f} - {status}"
+
+
+class Reserva:
+    def __init__(self, dono, quarto, checkin, checkout, reserva_id=None):
+        if checkout <= checkin:
+            raise ValueError("Data de checkout deve ser posterior à data de checkin.")
+        self.__id = reserva_id or str(uuid.uuid4())
+        self.__dono = dono
+        self.__quarto = quarto
+        self.__checkin = checkin
+        self.__checkout = checkout
+        self.__status = "Ativa"
+
+    @property
+    def id(self): return self.__id
+    @property
+    def dono(self): return self.__dono
+    @property
+    def quarto(self): return self.__quarto
+    @property
+    def checkin(self): return self.__checkin
+    @property
+    def checkout(self): return self.__checkout
+    @property
+    def status(self): return self.__status
+
+    def cancelar(self):
+        self.__status = "Cancelada"
+        self.__quarto.set_disponibilidade(True)
+
+    def concluir(self):
+        self.__status = "Concluída"
+        self.__quarto.set_disponibilidade(True)
+
+    def exibir_informacoes(self):
+        return (f"Reserva {self.id} | {self.dono.nome} | Quarto {self.quarto.numero} | "
+                f"{self.checkin.isoformat()} -> {self.checkout.isoformat()} | Status: {self.status}")
+
+
+
+class GerenciadorDeReservas:
+    DATA_FILE = "data.json"
+
+    def __init__(self):
+        self.clientes = []
+        self.quartos = []
+        self.reservas = []
+        self._load()
+
+    def cadastrar_cliente(self, cliente):
+        if any(c.id == cliente.id for c in self.clientes):
+            raise ValueError("Cliente já existe.")
+        self.clientes.append(cliente)
+        self._save()
+
+    def editar_cliente(self, cliente_id, nome=None, telefone=None, email=None):
+        c = self._buscar_cliente(cliente_id)
+        if nome: c.nome = nome
+        if telefone: c.telefone = telefone
+        if email: c.email = email
+        self._save()
+
+    def _buscar_cliente(self, cliente_id):
+        for c in self.clientes:
+            if c.id == cliente_id: return c
+        raise ValueError("Cliente não encontrado.")
+
+    def adicionar_quarto(self, quarto):
+        if any(q.numero == quarto.numero for q in self.quartos):
+            raise ValueError("Quarto já existe.")
+        self.quartos.append(quarto)
+        self._save()
+
+    def verificar_disponibilidade(self, quarto, checkin, checkout):
+        for r in self.reservas:
+            if r.quarto.numero != quarto.numero: continue
+            if r.status == "Cancelada": continue
+            if not (checkout <= r.checkin or checkin >= r.checkout):
+                return False
+        return True
+
+    def criar_reserva(self, dono, quarto, checkin, checkout):
+        if not self.verificar_disponibilidade(quarto, checkin, checkout):
+            raise ValueError("Quarto indisponível.")
+        reserva = Reserva(dono, quarto, checkin, checkout)
+        quarto.set_disponibilidade(False)
+        self.reservas.append(reserva)
+        self._save()
+        return reserva
+
+    def cancelar_reserva(self, reserva_id):
+        for r in self.reservas:
+            if r.id == reserva_id:
+                r.cancelar()
+                self._save()
+                return r
+        raise ValueError("Reserva não encontrada.")
+
+    def listar_reservas(self): return list(self.reservas)
+    def listar_clientes(self): return list(self.clientes)
+    def listar_quartos(self): return list(self.quartos)
+
+    def _save(self):
+        data = {
+            "clientes": [{"id": c.id, "nome": c.nome, "telefone": c.telefone, "email": c.email} for c in self.clientes],
+            "quartos": [{"numero": q.numero, "tipo": q.tipo, "preco_diaria": q.preco_diaria, "disponivel": q.disponivel} for q in self.quartos],
+            "reservas": [{"id": r.id, "dono_id": r.dono.id, "quarto_numero": r.quarto.numero,
+                          "checkin": r.checkin.isoformat(), "checkout": r.checkout.isoformat(), "status": r.status}
+                         for r in self.reservas]
+        }
+        with open(self.DATA_FILE, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+
+    def _load(self):
+        try:
+            with open(self.DATA_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+        except:
+            
+            self.clientes = [
+                Cliente("Ana Silva", "99999-0001", "ana@example.com", cliente_id="cli-1"),
+                Cliente("Carlos Souza", "99999-0002", "carlos@example.com", cliente_id="cli-2")
+            ]
+            self.quartos = [
+                Quarto(101, "single", 180.0),
+                Quarto(102, "double", 250.0),
+                Quarto(201, "suite", 420.0),
+            ]
+            self.reservas = []
+            self._save()
+            return
+        
+        id_to_cliente = {}
+        for c in data.get("clientes", []):
+            cli = Cliente(c["nome"], c["telefone"], c["email"], cliente_id=c["id"])
+            self.clientes.append(cli)
+            id_to_cliente[c["id"]] = cli
+        numero_to_quarto = {}
+        for q in data.get("quartos", []):
+            quarto = Quarto(q["numero"], q["tipo"], q["preco_diaria"], disponivel=q.get("disponivel", True))
+            self.quartos.append(quarto)
+            numero_to_quarto[q["numero"]] = quarto
+        for r in data.get("reservas", []):
+            dono = id_to_cliente.get(r["dono_id"])
+            quarto = numero_to_quarto.get(r["quarto_numero"])
+            if dono and quarto:
+                res = Reserva(dono, quarto, date.fromisoformat(r["checkin"]), date.fromisoformat(r["checkout"]), r["id"])
+                if r.get("status") == "Cancelada":
+                    res._Reserva__status = "Cancelada"
+                self.reservas.append(res)
+
+
+mgr = GerenciadorDeReservas()
+
+def main(page: ft.Page):
+    page.title = "Refúgio dos Sonhos"
+    page.vertical_alignment = ft.MainAxisAlignment.START
+
+    lista_quartos = ft.ListView(expand=True)
+
+    def atualizar_quartos():
+        lista_quartos.controls.clear()
+        for q in mgr.listar_quartos():
+            status = "Disponível" if q.disponivel else "Ocupado"
+            lista_quartos.controls.append(
+                ft.ListTile(
+                    title=ft.Text(f"Quarto {q.numero} - {q.tipo} - R$ {q.preco_diaria:.2f}"),
+                    subtitle=ft.Text(status),
+                    trailing=ft.ElevatedButton("Reservar", disabled=not q.disponivel,
+                                               on_click=lambda e, quarto=q: abrir_form_reserva(quarto))
+                )
+            )
+        lista_quartos.update()
+
+    def abrir_form_reserva(quarto):
+        cliente_dd = ft.Dropdown(width=300, options=[ft.dropdown.Option(c.id, c.nome) for c in mgr.listar_clientes()])
+        checkin_tf = ft.TextField(label="Check-in (YYYY-MM-DD)", value=date.today().isoformat())
+        checkout_tf = ft.TextField(label="Check-out (YYYY-MM-DD)", value=date.today().isoformat())
+        def reservar(e):
+            try:
+                cliente = next(c for c in mgr.listar_clientes() if c.id == cliente_dd.value)
+                ci = date.fromisoformat(checkin_tf.value)
+                co = date.fromisoformat(checkout_tf.value)
+                mgr.criar_reserva(cliente, quarto, ci, co)
+                page.dialog.open = False
+                atualizar_quartos()
+                page.snack_bar = ft.SnackBar(ft.Text("Reserva criada com sucesso."), open=True)
+                page.update()
+            except Exception as ex:
+                page.snack_bar = ft.SnackBar(ft.Text(f"Erro: {ex}"), open=True); page.update()
+        page.dialog = ft.AlertDialog(
+            title=ft.Text(f"Reservar Quarto {quarto.numero}"),
+            content=ft.Column([cliente_dd, checkin_tf, checkout_tf]),
+            actions=[ft.TextButton("Cancelar", on_click=lambda e: (setattr(page.dialog,"open",False), page.update())),
+                     ft.ElevatedButton("Reservar", on_click=reservar)]
+        )
+        page.dialog.open = True; page.update()
+
+    header = ft.Row([ft.Text("Refúgio dos Sonhos", style="headlineMedium"),
+                     ft.ElevatedButton("Ver Reservas", on_click=lambda e: page.go("/reservas"))])
+
+    page.add(header, ft.Divider(), lista_quartos)
+    atualizar_quartos()
+
+    def route_change(route):
+        page.views.clear()
+        if page.route == "/reservas":
+            lv = ft.ListView(expand=True)
+            for r in mgr.listar_reservas():
+                lv.controls.append(
+                    ft.ListTile(
+                        title=ft.Text(f"{r.dono.nome} - Quarto {r.quarto.numero}"),
+                        subtitle=ft.Text(f"{r.checkin} -> {r.checkout} | {r.status}"),
+                        trailing=ft.ElevatedButton("Cancelar", on_click=lambda e, rid=r.id: (mgr.cancelar_reserva(rid), page.go("/reservas")))
+                    )
+                )
+            v = ft.View("/reservas", [ft.AppBar(title=ft.Text("Reservas")), ft.ElevatedButton("Voltar", on_click=lambda e: page.go("/")), lv])
+            page.views.append(v)
+        else:
+            page.views.append(ft.View("/", [header, lista_quartos]))
+        page.update()
+
+    page.on_route_change = route_change
+    page.go(page.route)
+
+
+if __name__ == "__main__":
+    ft.app(target=main)
+
+
